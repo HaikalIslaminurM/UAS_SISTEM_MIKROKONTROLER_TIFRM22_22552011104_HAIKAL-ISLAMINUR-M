@@ -1,0 +1,114 @@
+#define BLYNK_TEMPLATE_ID "TMPL6Q6MGLm-g"
+#define BLYNK_TEMPLATE_NAME "Haikal Islam"
+
+#include <WiFi.h>
+#include <DHT.h>
+#include <BlynkSimpleEsp32.h>
+
+#define DHTPIN 4
+#define DHTTYPE DHT22
+#define RELAY_PIN 5    // GPIO5 untuk relay (kipas)
+#define LIGHT_PIN 16   // GPIO16 untuk LED lampu
+#define LDR_PIN 34     // Sensor cahaya
+
+// Blynk & WiFi settings
+char auth[] = "Jbt_Csy49VsNZyEg9veYSIg6pbRM9g-X";
+char ssid[] = "Wokwi-GUEST";
+char pass[] = "";
+
+DHT dht(DHTPIN, DHTTYPE);
+BlynkTimer timer;
+
+// Variabel untuk menyimpan status manual/otomatis
+bool manualFanControl = false;
+bool manualLightControl = false;
+unsigned long lastManualControlTime = 0;
+const unsigned long AUTO_MODE_TIMEOUT = 30000; // 30 detik kembali ke otomatis
+
+void sendSensorData() {
+  // Baca sensor
+  float temp = dht.readTemperature();
+  float humidity = dht.readHumidity();
+  int light = analogRead(LDR_PIN);
+
+  // Log serial
+  Serial.print("Suhu: "); Serial.print(temp); Serial.print("°C");
+  Serial.print(" | Kelembaban: "); Serial.print(humidity); Serial.print("%");
+  Serial.print(" | Cahaya: "); Serial.println(light);
+
+  // Kontrol otomatis jika tidak dalam mode manual atau timeout
+  if (!manualFanControl || (millis() - lastManualControlTime > AUTO_MODE_TIMEOUT)) {
+    bool fanState = (temp > 30) ? HIGH : LOW;
+    digitalWrite(RELAY_PIN, fanState);
+    manualFanControl = false;
+    Blynk.virtualWrite(V5, fanState);
+    Serial.println(fanState ? "Kipas: ON (Otomatis)" : "Kipas: OFF (Otomatis)");
+    Serial.println("Status Manual Kipas: " + String(manualFanControl ? "true" : "false"));
+  }
+
+  if (!manualLightControl || (millis() - lastManualControlTime > AUTO_MODE_TIMEOUT)) {
+    bool lightState = (light < 2000) ? HIGH : LOW;
+    digitalWrite(LIGHT_PIN, lightState);
+    manualLightControl = false;
+    Blynk.virtualWrite(V6, lightState);
+    Serial.println(lightState ? "Lampu: ON (Otomatis)" : "Lampu: OFF (Otomatis)");
+    Serial.println("Status Manual Lampu: " + String(manualLightControl ? "true" : "false"));
+  }
+
+  // Kirim data sensor ke Blynk
+  Blynk.virtualWrite(V0, temp);
+  Blynk.virtualWrite(V1, humidity);
+  Blynk.virtualWrite(V2, light);
+  Blynk.virtualWrite(V3, digitalRead(RELAY_PIN));
+  Blynk.virtualWrite(V4, digitalRead(LIGHT_PIN));
+}
+
+// Kontrol manual dari Blynk
+BLYNK_WRITE(V5) {  // Switch kipas (Virtual Pin V5)
+  if (param.asInt() == 1) {
+    manualFanControl = true;
+    digitalWrite(RELAY_PIN, HIGH);
+    Serial.println("Kipas: ON (Manual)");
+  } else {
+    manualFanControl = true;
+    digitalWrite(RELAY_PIN, LOW);
+    Serial.println("Kipas: OFF (Manual)");
+  }
+  Serial.println("Status Manual Kipas: " + String(manualFanControl ? "true" : "false"));
+  lastManualControlTime = millis();
+}
+
+BLYNK_WRITE(V6) {  // Switch lampu (Virtual Pin V6)
+  if (param.asInt() == 1) {
+    manualLightControl = true;
+    digitalWrite(LIGHT_PIN, HIGH);
+    Serial.println("Lampu: ON (Manual)");
+  } else {
+    manualLightControl = true;
+    digitalWrite(LIGHT_PIN, LOW);
+    Serial.println("Lampu: OFF (Manual)");
+  }
+  Serial.println("Status Manual Lampu: " + String(manualLightControl ? "true" : "false"));
+  lastManualControlTime = millis();
+}
+
+void setup() {
+  Serial.begin(115200);
+  Serial.println("Memulai sistem...");
+  
+  pinMode(RELAY_PIN, OUTPUT);
+  pinMode(LIGHT_PIN, OUTPUT);
+  dht.begin();
+
+  // Inisialisasi Blynk
+  Blynk.begin(auth, ssid, pass, "blynk.cloud", 80);
+  Serial.println("Menghubungkan ke Blynk...");
+  
+  timer.setInterval(2000L, sendSensorData);
+  Serial.println("Timer sensor diatur ke 2 detik");
+}
+
+void loop() {
+  Blynk.run();
+  timer.run();
+}
